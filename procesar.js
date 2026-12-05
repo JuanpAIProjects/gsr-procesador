@@ -5,6 +5,8 @@
 const puppeteer = require('puppeteer-core');
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const log = t => console.log(new Date().toISOString().slice(11, 19) + ' ' + t);
+// Evidencia de la salida corta: la fecha que dé la app se imprime como AAAA-MM-DD HH:MM (hora local de la corrida)
+const fmtFH = iso => { const d = new Date(iso); if (isNaN(d)) return String(iso); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
 
 // page: pestaña ya abierta. o = { url, usuario, clave, maxMin, quieto } → { ok, archivos, error }
 async function procesar(page, o) {
@@ -25,7 +27,8 @@ async function procesar(page, o) {
   const H = await page.evaluate(() => window.gsrRobot && window.gsrRobot.hayNuevo ? window.gsrRobot.hayNuevo() : { nuevo: true, motivos: ['versión anterior de la app'] }).catch(() => ({ nuevo: true, motivos: ['no pude preguntar'] }));
   const ver = await page.evaluate(() => window.gsrRobot && window.gsrRobot.version ? window.gsrRobot.version() : '').catch(() => ''), probada = await page.evaluate(() => window.gsrRobot && window.gsrRobot.probada ? window.gsrRobot.probada() : '').catch(() => '');
   const probar = !!ver && ver !== probada && !o.sinPrueba;
-  if (!H.nuevo && !probar) return { ok: true, sinCambios: true, archivos: 0 };
+  // La salida corta lleva su evidencia: lo que la app haya dado (último cálculo y archivos comparados; una app anterior no lo da y queda «sin dato»)
+  if (!H.nuevo && !probar) return { ok: true, sinCambios: true, archivos: 0, ultimoCalculo: H.ultimoCalculo || null, comparados: H.comparados == null ? null : H.comparados, espaciado: H.espaciado || null };
   log((H.nuevo ? 'Hay algo nuevo (' + H.motivos.join(', ') + ')' : 'Sin cambios en los archivos') + (probar ? '; versión nueva de la app (' + ver + ')' : '') + '. Abriendo la app completa…');
   await page.goto(o.url, { waitUntil: 'networkidle2', timeout: 120000 });
   for (let i = 0; i < 30; i++) { e = await est(); if (e && e.usuario) break; await espera(2000); }
@@ -81,7 +84,7 @@ async function main() {
     finally { await b.close().catch(() => null); }
     if (r.ok || /contraseña|permiso|Faltan/.test(r.error || '') || intento === 2 || Date.now() - t00 > 8 * 60000) break;
     log('Falló (' + r.error + '); se intenta otra vez en 30 segundos…'); await espera(30000); }
-  if (r.ok && r.sinCambios) { log('Sin cambios desde el último cálculo: no se bajó nada.'); process.exit(0); }
+  if (r.ok && r.sinCambios) { log('Sin cambios: no se bajó nada. Último cálculo completo: ' + (r.ultimoCalculo ? fmtFH(r.ultimoCalculo) : 'sin dato (la app no lo dio)') + '; archivos comparados: ' + (r.comparados == null ? 'sin dato' : r.comparados) + (r.espaciado && r.espaciado.length ? '; la app espació esta corrida (' + r.espaciado.join(', ') + ')' : '') + '.'); process.exit(0); }
   if (r.ok) { log('Listo: datos al día (' + r.archivos + ' archivos vigentes' + (r.puntos != null ? '; revisión: ' + r.puntos + ' punto(s) por revisar, el detalle lo ve el administrador en la app' : '') + ').'); process.exit(0); }
   console.error('Falló: ' + r.error); process.exit(1);
 }
